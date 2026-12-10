@@ -4,6 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import AppNavigator from "./src/AppNavigator";
+import { AlertProvider } from "./src/components/AlertProvider";
 import { initDatabase } from "./src/db/schema";
 
 // Mantiene la imagen de splash (la vaquita) visible mientras carga la app
@@ -49,7 +50,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <AppNavigator />
+      <AlertProvider>
+        <AppNavigator />
+      </AlertProvider>
     </SafeAreaProvider>
   );
 }

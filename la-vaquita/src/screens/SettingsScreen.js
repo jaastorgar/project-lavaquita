@@ -6,13 +6,13 @@ import {
   Pressable,
   StyleSheet,
   Switch,
-  Alert,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { showAlert } from "../components/AlertProvider";
 import {
   authenticateWithBiometrics,
   getBiometricCapabilities,
@@ -63,7 +63,9 @@ export default function SettingsScreen() {
       } catch (err) {
         console.error("Error al cargar ajustes:", err);
         if (active) {
-          Alert.alert("Error", "No se pudieron cargar los ajustes de seguridad.");
+          showAlert("Error", "No se pudieron cargar los ajustes de seguridad.", undefined, {
+            variant: "error",
+          });
         }
       } finally {
         if (active) setLoading(false);
@@ -87,7 +89,9 @@ export default function SettingsScreen() {
       } catch (err) {
         console.error("Error desactivando biometría:", err);
         notifyError();
-        Alert.alert("Error", "No se pudo actualizar esta opción.");
+        showAlert("Error", "No se pudo actualizar esta opción.", undefined, {
+          variant: "error",
+        });
       }
       return;
     }
@@ -99,7 +103,10 @@ export default function SettingsScreen() {
         : !bioInfo.hasHardware
         ? "Este dispositivo no cuenta con sensor biométrico."
         : "Primero debes registrar tu huella o biometría en los ajustes del teléfono.";
-      Alert.alert("Biometría no disponible", message);
+      showAlert("Biometría no disponible", message, undefined, {
+        variant: "warning",
+        icon: "finger-print",
+      });
       return;
     }
 
@@ -119,7 +126,9 @@ export default function SettingsScreen() {
     } catch (err) {
       console.error("Error activando biometría:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo activar el desbloqueo biométrico.");
+      showAlert("Error", "No se pudo activar el desbloqueo biométrico.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -131,7 +140,9 @@ export default function SettingsScreen() {
     } catch (err) {
       console.error("Error actualizando bloqueo automático:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo actualizar el bloqueo automático.");
+      showAlert("Error", "No se pudo actualizar el bloqueo automático.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -140,21 +151,29 @@ export default function SettingsScreen() {
 
     if (!currentPin) {
       notifyError();
-      Alert.alert("Falta el PIN actual", "Ingresa tu PIN actual para continuar.");
+      showAlert("Falta el PIN actual", "Ingresa tu PIN actual para continuar.", undefined, {
+        variant: "warning",
+        icon: "key-outline",
+      });
       return;
     }
 
     if (!isValidPin(newPin)) {
       notifyError();
-      Alert.alert("PIN inválido", "El nuevo PIN debe tener entre 4 y 6 dígitos.");
+      showAlert("PIN inválido", "El nuevo PIN debe tener entre 4 y 6 dígitos.", undefined, {
+        variant: "warning",
+        icon: "key-outline",
+      });
       return;
     }
 
     if (newPin !== confirmNewPin) {
       notifyError();
-      Alert.alert(
+      showAlert(
         "Los PIN no coinciden",
-        "La confirmación debe ser igual al nuevo PIN."
+        "La confirmación debe ser igual al nuevo PIN.",
+        undefined,
+        { variant: "warning", icon: "key-outline" }
       );
       setConfirmNewPin("");
       return;
@@ -165,14 +184,20 @@ export default function SettingsScreen() {
       const savedPin = await getStoredPin();
       if (savedPin && currentPin !== savedPin) {
         notifyError();
-        Alert.alert("PIN incorrecto", "El PIN actual no coincide.");
+        showAlert("PIN incorrecto", "El PIN actual no coincide.", undefined, {
+          variant: "error",
+          icon: "lock-closed-outline",
+        });
         setCurrentPin("");
         return;
       }
 
       if (savedPin && newPin === savedPin) {
         notifyError();
-        Alert.alert("Sin cambios", "El nuevo PIN debe ser distinto al actual.");
+        showAlert("Sin cambios", "El nuevo PIN debe ser distinto al actual.", undefined, {
+          variant: "info",
+          icon: "key-outline",
+        });
         return;
       }
 
@@ -181,11 +206,18 @@ export default function SettingsScreen() {
       setNewPin("");
       setConfirmNewPin("");
       notifySuccess();
-      Alert.alert("Listo", "Tu PIN de seguridad fue actualizado correctamente.");
+      showAlert(
+        "PIN actualizado",
+        "Tu PIN de seguridad fue actualizado correctamente.",
+        undefined,
+        { variant: "success" }
+      );
     } catch (err) {
       console.error("Error al cambiar PIN:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo cambiar el PIN. Intenta nuevamente.");
+      showAlert("Error", "No se pudo cambiar el PIN. Intenta nuevamente.", undefined, {
+        variant: "error",
+      });
     } finally {
       setSavingPin(false);
     }

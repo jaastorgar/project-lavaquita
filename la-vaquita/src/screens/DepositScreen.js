@@ -6,13 +6,13 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { executeSql, withTransaction } from "../db/database";
+import { showAlert } from "../components/AlertProvider";
 import {
   formatCoinCount,
   formatCurrency,
@@ -70,7 +70,9 @@ export default function DepositScreen({ navigation }) {
       setYearDeposits(currentYearOnly);
     } catch (err) {
       console.error("Error al cargar datos de depósito:", err);
-      Alert.alert("Error", "No se pudieron cargar los datos de la alcancía.");
+      showAlert("Error", "No se pudieron cargar los datos de la alcancía.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -105,14 +107,18 @@ export default function DepositScreen({ navigation }) {
     const trimmed = amountText.trim();
     if (!/^\d+$/.test(trimmed)) {
       notifyError();
-      Alert.alert("Monto inválido", "Ingresa un monto depositado mayor a $0.");
+      showAlert("Monto inválido", "Ingresa un monto depositado mayor a $0.", undefined, {
+        variant: "warning",
+      });
       return;
     }
 
     const amount = Number(trimmed);
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       notifyError();
-      Alert.alert("Monto inválido", "Ingresa un monto depositado mayor a $0.");
+      showAlert("Monto inválido", "Ingresa un monto depositado mayor a $0.", undefined, {
+        variant: "warning",
+      });
       return;
     }
 
@@ -121,16 +127,18 @@ export default function DepositScreen({ navigation }) {
         ? `\n\nLas ${formatCoinCount(coinsCount)} (${formatCurrency(coinsTotal)}) de la alcancía pasarán a $0 y este depósito quedará en la trazabilidad de ${yearNow}.`
         : `\n\nEl depósito quedará guardado en la trazabilidad anual de ${yearNow}.`;
 
-    Alert.alert(
+    showAlert(
       "Confirmar depósito",
       `¿Registrar un depósito de ${formatCurrency(amount)}?${coinsMessage}`,
       [
         { text: "Cancelar", style: "cancel" },
         {
           text: "Sí, depositar",
+          style: "success",
           onPress: () => executeDeposit(amount),
         },
-      ]
+      ],
+      { variant: "success", icon: "cash-outline" }
     );
   }
 
@@ -163,15 +171,21 @@ export default function DepositScreen({ navigation }) {
       });
 
       notifySuccess();
-      Alert.alert(
+      showAlert(
         "¡Depósito registrado!",
         `Se guardaron ${formatCurrency(amount)} en el análisis de ${yearNow}. Tu alcancía de monedas quedó en $0.`,
-        [{ text: "Entendido", onPress: () => navigation.goBack() }]
+        [{ text: "Entendido", style: "success", onPress: () => navigation.goBack() }],
+        { variant: "success", cancelable: false }
       );
     } catch (err) {
       console.error("Error al registrar depósito:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo guardar el depósito. Intenta nuevamente.");
+      showAlert(
+        "Error",
+        "No se pudo guardar el depósito. Intenta nuevamente.",
+        undefined,
+        { variant: "error" }
+      );
     } finally {
       setSaving(false);
     }

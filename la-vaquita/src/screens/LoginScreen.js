@@ -5,13 +5,13 @@ import {
   TextInput,
   Pressable,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { showAlert } from "../components/AlertProvider";
 import {
   authenticateWithBiometrics,
   getBiometricCapabilities,
@@ -119,7 +119,9 @@ export default function LoginScreen({ navigation, onUnlock }) {
     } catch (err) {
       console.error("Error al leer configuración de seguridad:", err);
       setLoadError(true);
-      Alert.alert("Error", "No se pudo verificar el PIN de seguridad.");
+      showAlert("Error", "No se pudo verificar el PIN de seguridad.", undefined, {
+        variant: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -143,14 +145,21 @@ export default function LoginScreen({ navigation, onUnlock }) {
     if (isFirstTime) {
       if (!isValidPin(pin)) {
         notifyError();
-        Alert.alert("PIN inválido", "El PIN debe tener entre 4 y 6 dígitos numéricos.");
+        showAlert(
+          "PIN inválido",
+          "El PIN debe tener entre 4 y 6 dígitos numéricos.",
+          undefined,
+          { variant: "warning", icon: "key-outline" }
+        );
         return;
       }
       if (pin !== confirmPin) {
         notifyError();
-        Alert.alert(
+        showAlert(
           "Los PIN no coinciden",
-          "Vuelve a ingresar el mismo PIN para confirmarlo."
+          "Vuelve a ingresar el mismo PIN para confirmarlo.",
+          undefined,
+          { variant: "warning", icon: "key-outline" }
         );
         setConfirmPin("");
         return;
@@ -165,14 +174,19 @@ export default function LoginScreen({ navigation, onUnlock }) {
       } catch (err) {
         console.error("Error al guardar PIN:", err);
         notifyError();
-        Alert.alert("Error", "No se pudo guardar el PIN. Intenta nuevamente.");
+        showAlert("Error", "No se pudo guardar el PIN. Intenta nuevamente.", undefined, {
+          variant: "error",
+        });
       } finally {
         setSubmitting(false);
       }
     } else {
       if (!pin) {
         notifyError();
-        Alert.alert("Error", "Ingresa tu PIN.");
+        showAlert("Falta tu PIN", "Ingresa tu PIN para entrar.", undefined, {
+          variant: "warning",
+          icon: "lock-closed-outline",
+        });
         return;
       }
 
@@ -180,7 +194,10 @@ export default function LoginScreen({ navigation, onUnlock }) {
         finishUnlock();
       } else {
         notifyError();
-        Alert.alert("Error", "PIN incorrecto 🐷");
+        showAlert("PIN incorrecto", "El PIN ingresado no coincide. Intenta de nuevo 🐷", undefined, {
+          variant: "error",
+          icon: "lock-closed-outline",
+        });
         setPin("");
       }
     }

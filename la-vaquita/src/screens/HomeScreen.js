@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Alert,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +12,7 @@ import { executeSql, withTransaction } from "../db/database";
 import { Ionicons } from "@expo/vector-icons";
 import TotalCard from "../components/TotalCard";
 import CoinCard from "../components/CoinCard";
+import { showAlert } from "../components/AlertProvider";
 import {
   calculateTotalGeneral,
   formatCoinCount,
@@ -53,7 +53,9 @@ export default function HomeScreen({ navigation }) {
       setDepositedYear(getDepositedTotalForYear(depositRows || [], yearNow));
     } catch (err) {
       console.error("Error al cargar monedas:", err);
-      Alert.alert("Error", "No se pudieron cargar los ahorros.");
+      showAlert("Error", "No se pudieron cargar los ahorros.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -65,7 +67,7 @@ export default function HomeScreen({ navigation }) {
 
   function confirmReset() {
     notifyWarning();
-    Alert.alert(
+    showAlert(
       "Reestablecer todo",
       "Esto eliminará TODOS los registros de monedas y depósitos.\n\n¿Estás seguro?",
       [
@@ -75,7 +77,8 @@ export default function HomeScreen({ navigation }) {
           style: "destructive",
           onPress: resetAll,
         },
-      ]
+      ],
+      { variant: "danger", icon: "trash-outline" }
     );
   }
 
@@ -90,7 +93,9 @@ export default function HomeScreen({ navigation }) {
     } catch (err) {
       console.error("Error al reestablecer registros:", err);
       notifyError();
-      Alert.alert("Error", "No se pudieron eliminar los registros.");
+      showAlert("Error", "No se pudieron eliminar los registros.", undefined, {
+        variant: "error",
+      });
     }
   }
 

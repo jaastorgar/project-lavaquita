@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Modal } from "react-native";
+import { AppState, BackHandler, StyleSheet, View } from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -70,6 +70,12 @@ export default function AppNavigator() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isLocked) return;
+    const backSub = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => backSub.remove();
+  }, [isLocked]);
+
   function syncCurrentRoute() {
     const route = navigationRef.getCurrentRoute();
     if (route?.name) {
@@ -137,14 +143,19 @@ export default function AppNavigator() {
         </Stack.Navigator>
       </NavigationContainer>
 
-      <Modal
-        visible={isLocked}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => {}}
-      >
-        <LoginScreen onUnlock={() => setIsLocked(false)} />
-      </Modal>
+      {isLocked ? (
+        <View style={styles.lockOverlay}>
+          <LoginScreen onUnlock={() => setIsLocked(false)} />
+        </View>
+      ) : null}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  lockOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 999,
+    elevation: 999,
+  },
+});

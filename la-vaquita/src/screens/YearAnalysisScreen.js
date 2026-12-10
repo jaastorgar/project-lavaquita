@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
-import { View, Text, ScrollView, StyleSheet, Alert } from "react-native";
+import { View, Text, ScrollView, StyleSheet } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { executeSql } from "../db/database";
 import TotalCard from "../components/TotalCard";
+import { showAlert } from "../components/AlertProvider";
 import {
   formatCurrency,
   getYearInTz,
@@ -36,7 +37,9 @@ export default function YearAnalysisScreen() {
       setRows(groupAnnualTraceability(pendingRecords || [], deposits || []));
     } catch (err) {
       console.error("Error al cargar análisis anual:", err);
-      Alert.alert("Error", "No se pudo cargar el análisis anual.");
+      showAlert("Error", "No se pudo cargar el análisis anual.", undefined, {
+        variant: "error",
+      });
     }
   }
 

@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
-import { View, Text, SectionList, StyleSheet, Pressable, Alert } from "react-native";
+import { View, Text, SectionList, StyleSheet, Pressable } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { executeSql, withTransaction } from "../db/database";
 import { Ionicons } from "@expo/vector-icons";
+import { showAlert } from "../components/AlertProvider";
 import {
   buildHistoryFeed,
   formatCoinCount,
@@ -50,7 +51,9 @@ export default function HistoryScreen({ navigation }) {
       setDeposits(depositRows || []);
     } catch (err) {
       console.error("Error al cargar historial:", err);
-      Alert.alert("Error", "No se pudo cargar el historial.");
+      showAlert("Error", "No se pudo cargar el historial.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -60,7 +63,7 @@ export default function HistoryScreen({ navigation }) {
     const absQty = Math.abs(Number(record.quantity));
     const absSubtotal = Math.abs(Number(record.subtotal));
 
-    Alert.alert(
+    showAlert(
       "Eliminar movimiento",
       `¿Eliminar ${sign} ${formatCoinCount(absQty)} de ${record.coin_name} (${formatCurrency(absSubtotal)})?`,
       [
@@ -70,7 +73,8 @@ export default function HistoryScreen({ navigation }) {
           style: "destructive",
           onPress: () => deleteRecord(record),
         },
-      ]
+      ],
+      { variant: "danger", icon: "trash-outline" }
     );
   }
 
@@ -85,9 +89,11 @@ export default function HistoryScreen({ navigation }) {
         const currentQty = Number(rows?.[0]?.qtyTotal ?? 0);
         if (currentQty - Number(record.quantity) < 0) {
           notifyError();
-          Alert.alert(
+          showAlert(
             "No se puede eliminar",
-            `Eliminar este ingreso dejaría un saldo negativo en ${record.coin_name}. Elimina primero los descuentos asociados.`
+            `Eliminar este ingreso dejaría un saldo negativo en ${record.coin_name}. Elimina primero los descuentos asociados.`,
+            undefined,
+            { variant: "warning" }
           );
           return;
         }
@@ -102,7 +108,9 @@ export default function HistoryScreen({ navigation }) {
     } catch (err) {
       console.error("Error al eliminar movimiento:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo eliminar el movimiento.");
+      showAlert("Error", "No se pudo eliminar el movimiento.", undefined, {
+        variant: "error",
+      });
     }
   }
 
@@ -113,7 +121,7 @@ export default function HistoryScreen({ navigation }) {
         ? `\n\nLas ${formatCoinCount(deposit.coins_count)} asociadas volverán a aparecer en tu alcancía.`
         : "";
 
-    Alert.alert(
+    showAlert(
       "Anular depósito",
       `¿Eliminar el depósito de ${formatCurrency(deposit.amount)}?${restoreNote}`,
       [
@@ -123,7 +131,8 @@ export default function HistoryScreen({ navigation }) {
           style: "destructive",
           onPress: () => deleteDeposit(deposit),
         },
-      ]
+      ],
+      { variant: "danger", icon: "trash-outline" }
     );
   }
 
@@ -142,7 +151,9 @@ export default function HistoryScreen({ navigation }) {
     } catch (err) {
       console.error("Error al anular depósito:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo anular el depósito.");
+      showAlert("Error", "No se pudo anular el depósito.", undefined, {
+        variant: "error",
+      });
     }
   }
 

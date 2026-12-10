@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, Alert } from "react-native";
+import { View, Text, TextInput, Pressable, StyleSheet } from "react-native";
 import { executeSql } from "../db/database";
+import { showAlert } from "../components/AlertProvider";
 import { formatCoinCount, formatCurrency } from "../utils/calculations";
 import { notifyError, notifySuccess, tapLight } from "../utils/haptics";
 
@@ -39,7 +40,9 @@ export default function AddCoinScreen({ route, navigation }) {
       } catch (err) {
         console.error("Error al cargar moneda:", err);
         if (active) {
-          Alert.alert("Error", "No se pudo cargar la moneda seleccionada.");
+          showAlert("Error", "No se pudo cargar la moneda seleccionada.", undefined, {
+            variant: "error",
+          });
         }
       }
     }
@@ -87,14 +90,18 @@ export default function AddCoinScreen({ route, navigation }) {
     const trimmed = qty.trim();
     if (!/^\d+$/.test(trimmed)) {
       notifyError();
-      Alert.alert("Cantidad inválida", "Ingresa un número entero mayor a 0.");
+      showAlert("Cantidad inválida", "Ingresa un número entero mayor a 0.", undefined, {
+        variant: "warning",
+      });
       return;
     }
 
     const n = Number(trimmed);
     if (!Number.isSafeInteger(n) || n <= 0) {
       notifyError();
-      Alert.alert("Cantidad inválida", "Ingresa un número entero mayor a 0.");
+      showAlert("Cantidad inválida", "Ingresa un número entero mayor a 0.", undefined, {
+        variant: "warning",
+      });
       return;
     }
 
@@ -106,9 +113,11 @@ export default function AddCoinScreen({ route, navigation }) {
         setAvailableQty(available);
         if (n > available) {
           notifyError();
-          Alert.alert(
+          showAlert(
             "No alcanza",
-            `Tienes ${formatCoinCount(available)} de ${coin.name}. No puedes descontar ${n}.`
+            `Tienes ${formatCoinCount(available)} de ${coin.name}. No puedes descontar ${n}.`,
+            undefined,
+            { variant: "warning" }
           );
           return;
         }
@@ -130,7 +139,12 @@ export default function AddCoinScreen({ route, navigation }) {
     } catch (err) {
       console.error("Error al guardar movimiento:", err);
       notifyError();
-      Alert.alert("Error", "No se pudo guardar el registro. Intenta nuevamente.");
+      showAlert(
+        "Error",
+        "No se pudo guardar el registro. Intenta nuevamente.",
+        undefined,
+        { variant: "error" }
+      );
     } finally {
       setSaving(false);
     }
