@@ -1,22 +1,31 @@
-import React, { useEffect } from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef, useCallback } from "react";
+import { Image, Pressable, StyleSheet } from "react-native";
 
 export default function SplashScreen({ navigation }) {
-  
-  // Opcional: Redirigir automáticamente después de 3 segundos
-  // si tu mamá no presiona la pantalla
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      navigation.replace("Login");
-    }, 3000);
-    return () => clearTimeout(timer);
+  const timerRef = useRef(null);
+  const navigatedRef = useRef(false);
+
+  const goToLogin = useCallback(() => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    navigation.replace("Login");
   }, [navigation]);
 
+  useEffect(() => {
+    timerRef.current = setTimeout(goToLogin, 3000);
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, [goToLogin]);
+
   return (
-    <Pressable
-      style={styles.container}
-      onPress={() => navigation.replace("Login")} // Redirige al PIN de seguridad
-    >
+    <Pressable style={styles.container} onPress={goToLogin}>
       <Image
         source={require("../../assets/images/splash-vaquita.png")}
         style={styles.image}

@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
-import * as Insights from "expo-insights";
 import AppNavigator from "./src/AppNavigator";
 import { initDatabase } from "./src/db/schema";
 
 // Mantiene la imagen de splash (la vaquita) visible mientras carga la app
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function App() {
   const [dbReady, setDbReady] = useState(false);
@@ -15,43 +16,42 @@ export default function App() {
   useEffect(() => {
     async function prepare() {
       try {
-        // 🔹 Inicializa Expo Insights (analytics de uso)
-        Insights.init();
-        console.log("Expo Insights activo 📊");
-
-        // 🔹 Inicializa la base de datos
+        // expo-insights se inicializa automáticamente a nivel nativo al estar instalado.
         await initDatabase();
-        console.log("Base de datos lista 🐷");
-
         setDbReady(true);
       } catch (err) {
-        console.log("Error al iniciar App:", err);
+        console.error("Error al iniciar App:", err);
         setDbError(err);
       } finally {
-        // 🔹 Oculta splash nativo cuando todo esté listo
-        await SplashScreen.hideAsync();
+        await SplashScreen.hideAsync().catch(() => {});
       }
     }
 
     prepare();
   }, []);
 
-  // Pantalla de error si algo falla
   if (dbError) {
     return (
-      <View style={styles.errorContainer}>
-        <Text style={styles.errorTitle}>¡Ups! Algo salió mal</Text>
-        <Text style={styles.errorText}>{String(dbError)}</Text>
-      </View>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <View style={styles.errorContainer}>
+          <Text style={styles.errorTitle}>¡Ups! Algo salió mal</Text>
+          <Text style={styles.errorText}>{String(dbError)}</Text>
+        </View>
+      </SafeAreaProvider>
     );
   }
 
-  // Mientras carga DB + splash
   if (!dbReady) {
     return null;
   }
 
-  return <AppNavigator />;
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
+      <AppNavigator />
+    </SafeAreaProvider>
+  );
 }
 
 const styles = StyleSheet.create({

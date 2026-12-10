@@ -1,19 +1,16 @@
 import { useCallback, useMemo, useState } from "react";
-import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
+import { View, Text, ScrollView, StyleSheet, Alert } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { executeSql } from "../db/database";
+import TotalCard from "../components/TotalCard";
+import {
+  formatCurrency,
+  getYearInTz,
+  groupAnnualTraceability,
+} from "../utils/calculations";
 
-const TZ = "America/Santiago";
-
-function formatCurrency(n) {
-  return `$${Number(n ?? 0).toLocaleString("es-CL")}`;
-}
-
-function currentYear() {
-  return new Intl.DateTimeFormat("es-CL", { timeZone: TZ, year: "numeric" }).format(new Date());
-}
-
-export default function YearAnalysisScreen({ navigation }) {
+export default function YearAnalysisScreen() {
   const [rows, setRows] = useState([]);
 
   useFocusEffect(
@@ -23,73 +20,121 @@ export default function YearAnalysisScreen({ navigation }) {
   );
 
   async function load() {
-    // created_at es TEXT ISO -> strftime('%Y', created_at) funciona
-    const data = await executeSql(`
-      SELECT
-        strftime('%Y', r.created_at) AS year,
-        IFNULL(SUM(r.subtotal), 0) AS total,
-        COUNT(*) AS movements
-      FROM records r
-      GROUP BY year
-      ORDER BY year DESC;
-    `);
+    try {
+      const [pendingRecords, deposits] = await Promise.all([
+        executeSql(`
+          SELECT subtotal, created_at, deposit_id
+          FROM records
+          WHERE deposit_id IS NULL;
+        `),
+        executeSql(`
+          SELECT amount, created_at
+          FROM deposits;
+        `),
+      ]);
 
-    setRows(data || []);
+      setRows(groupAnnualTraceability(pendingRecords || [], deposits || []));
+    } catch (err) {
+      console.error("Error al cargar análisis anual:", err);
+      Alert.alert("Error", "No se pudo cargar el análisis anual.");
+    }
   }
 
-  const yearNow = useMemo(() => currentYear(), []);
-  const totalNow = useMemo(() => {
+  const yearNow = useMemo(() => getYearInTz(new Date()), []);
+  const currentYearSummary = useMemo(() => {
     const found = rows.find((x) => String(x.year) === String(yearNow));
-    return found ? Number(found.total) : 0;
+    return (
+      found || {
+        year: yearNow,
+        depositedTotal: 0,
+        depositsCount: 0,
+        inPiggyBankTotal: 0,
+        pendingMovements: 0,
+        total: 0,
+      }
+    );
   }, [rows, yearNow]);
 
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 24 }}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Análisis anual</Text>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Text style={styles.backText}>Volver</Text>
-        </Pressable>
-      </View>
+  const highlightHint = `Depositado: ${formatCurrency(
+    currentYearSummary.depositedTotal
+  )} · En alcancía: ${formatCurrency(
+    currentYearSummary.inPiggyBankTotal
+  )}\nCierre anual: 31 de diciembre`;
 
-      <View style={styles.highlightCard}>
-        <Text style={styles.highlightLabel}>Total {yearNow}</Text>
-        <Text style={styles.highlightValue}>{formatCurrency(totalNow)}</Text>
-        <Text style={styles.highlightHint}>Suma de todos los movimientos del año.</Text>
-      </View>
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <TotalCard
+        label={`Total ${yearNow}`}
+        amount={currentYearSummary.total}
+        hint={highlightHint}
+      />
 
       {rows.length === 0 ? (
         <Text style={styles.empty}>Aún no hay datos para analizar.</Text>
       ) : (
-        rows.map((r) => (
-          <View key={r.year} style={styles.card}>
-            <Text style={styles.year}>{r.year}</Text>
-            <Text style={styles.total}>{formatCurrency(r.total)}</Text>
-            <Text style={styles.meta}>{Number(r.movements)} movimientos</Text>
-          </View>
-        ))
+        rows.map((r) => {
+          const isCurrent = String(r.year) === String(yearNow);
+          const depCount = Number(r.depositsCount);
+
+          return (
+            <View key={r.year} style={styles.card}>
+              <View style={styles.cardTopRow}>
+                <Text style={styles.year}>{r.year}</Text>
+                <View
+                  style={[
+                    styles.statusBadge,
+                    isCurrent ? styles.statusCurrent : styles.statusClosed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusText,
+                      isCurrent ? styles.statusTextCurrent : styles.statusTextClosed,
+                    ]}
+                  >
+                    {isCurrent ? "Año en curso" : "Cerrado 31 dic"}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={styles.total}>{formatCurrency(r.total)}</Text>
+
+              <View style={styles.metricsRow}>
+                <View style={[styles.metricBox, styles.metricDeposited]}>
+                  <View style={styles.metricLabelRow}>
+                    <Ionicons name="business-outline" size={14} color="#2E7D32" />
+                    <Text style={styles.metricLabel}>Depositado</Text>
+                  </View>
+                  <Text style={styles.metricValueGreen}>
+                    {formatCurrency(r.depositedTotal)}
+                  </Text>
+                  <Text style={styles.metricSub}>
+                    {depCount} {depCount === 1 ? "depósito" : "depósitos"}
+                  </Text>
+                </View>
+
+                <View style={[styles.metricBox, styles.metricPiggy]}>
+                  <View style={styles.metricLabelRow}>
+                    <Ionicons name="wallet-outline" size={14} color="#5A3E2B" />
+                    <Text style={styles.metricLabel}>En alcancía</Text>
+                  </View>
+                  <Text style={styles.metricValueBrown}>
+                    {formatCurrency(r.inPiggyBankTotal)}
+                  </Text>
+                  <Text style={styles.metricSub}>Sin depositar</Text>
+                </View>
+              </View>
+            </View>
+          );
+        })
       )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#FFF4E6", padding: 16 },
-
-  headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  title: { fontSize: 22, fontWeight: "800", color: "#5A3E2B" },
-  backBtn: { backgroundColor: "#EFE7DA", paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14 },
-  backText: { color: "#5A3E2B", fontWeight: "800" },
-
-  highlightCard: {
-    marginTop: 12,
-    backgroundColor: "#F6C1CC",
-    padding: 18,
-    borderRadius: 20,
-  },
-  highlightLabel: { color: "#5A3E2B", fontWeight: "800" },
-  highlightValue: { marginTop: 6, fontSize: 30, fontWeight: "900", color: "#5A3E2B" },
-  highlightHint: { marginTop: 6, color: "#7A5C48", fontWeight: "600" },
+  container: { flex: 1, backgroundColor: "#FFF4E6" },
+  content: { padding: 16, paddingBottom: 32 },
 
   empty: { marginTop: 14, color: "#7A5C48", fontWeight: "700" },
 
@@ -98,8 +143,69 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     padding: 16,
     borderRadius: 18,
+    shadowColor: "#5A3E2B",
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  cardTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   year: { fontSize: 18, fontWeight: "900", color: "#5A3E2B" },
-  total: { marginTop: 6, fontSize: 20, fontWeight: "900", color: "#5A3E2B" },
-  meta: { marginTop: 4, color: "#9E8574", fontWeight: "700" },
+  statusBadge: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+  statusCurrent: { backgroundColor: "#EFE7DA" },
+  statusClosed: { backgroundColor: "#E8F5E9" },
+  statusText: { fontSize: 12, fontWeight: "800" },
+  statusTextCurrent: { color: "#5A3E2B" },
+  statusTextClosed: { color: "#2E7D32" },
+
+  total: { marginTop: 8, fontSize: 24, fontWeight: "900", color: "#5A3E2B" },
+
+  metricsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+  },
+  metricBox: {
+    flex: 1,
+    padding: 12,
+    borderRadius: 14,
+  },
+  metricDeposited: { backgroundColor: "#F1F8F2" },
+  metricPiggy: { backgroundColor: "#FFF4E6" },
+  metricLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  metricLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#7A5C48",
+  },
+  metricValueGreen: {
+    marginTop: 4,
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#2E7D32",
+  },
+  metricValueBrown: {
+    marginTop: 4,
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#5A3E2B",
+  },
+  metricSub: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#9E8574",
+  },
 });

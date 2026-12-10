@@ -9,7 +9,7 @@
     "splash": {
       "image": "./assets/images/splash-vaquita.png",
       "resizeMode": "contain",
-      "backgroundColor": "#4A008B"
+      "backgroundColor": "#FFF4E6"
     },
     "ios": {
       "supportsTablet": true,
@@ -18,7 +18,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#4A008B"
+        "backgroundColor": "#FFF4E6"
       },
       "package": "com.javito.lavaquita"
     },
@@ -29,7 +29,13 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Permite a La Vaquita usar Face ID para proteger tus ahorros."
+        }
+      ]
     ],
     "owner": "javito",
     "runtimeVersion": {

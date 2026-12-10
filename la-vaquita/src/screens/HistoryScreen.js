@@ -1,41 +1,20 @@
 import { useCallback, useMemo, useState } from "react";
-import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
+import { View, Text, SectionList, StyleSheet, Pressable, Alert } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { executeSql } from "../db/database";
+import { executeSql, withTransaction } from "../db/database";
 import { Ionicons } from "@expo/vector-icons";
-
-const TZ = "America/Santiago";
-
-function formatMonth(dt) {
-  return new Intl.DateTimeFormat("es-CL", {
-    timeZone: TZ,
-    month: "long",
-    year: "numeric",
-  }).format(dt);
-}
-
-function formatDay(dt) {
-  return new Intl.DateTimeFormat("es-CL", {
-    timeZone: TZ,
-    weekday: "long",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(dt);
-}
-
-function formatTime(dt) {
-  return new Intl.DateTimeFormat("es-CL", {
-    timeZone: TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(dt);
-}
+import {
+  buildHistoryFeed,
+  formatCoinCount,
+  formatCurrency,
+  formatTime,
+  groupRecordsForSections,
+} from "../utils/calculations";
+import { notifyError, notifySuccess, notifyWarning, tapLight } from "../utils/haptics";
 
 export default function HistoryScreen({ navigation }) {
   const [records, setRecords] = useState([]);
+  const [deposits, setDeposits] = useState([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -44,107 +23,248 @@ export default function HistoryScreen({ navigation }) {
   );
 
   async function loadHistory() {
-    const rows = await executeSql(`
-      SELECT
-        r.id,
-        r.quantity,
-        r.subtotal,
-        r.created_at,
-        c.name AS coin_name,
-        c.value AS coin_value
-      FROM records r
-      INNER JOIN coins c ON c.id = r.coin_id
-      ORDER BY r.created_at DESC;
-    `);
+    try {
+      const [recordRows, depositRows] = await Promise.all([
+        executeSql(`
+          SELECT
+            r.id,
+            r.coin_id,
+            r.quantity,
+            r.subtotal,
+            r.created_at,
+            r.deposit_id,
+            c.name AS coin_name,
+            c.value AS coin_value
+          FROM records r
+          INNER JOIN coins c ON c.id = r.coin_id
+          ORDER BY r.created_at DESC, r.id DESC;
+        `),
+        executeSql(`
+          SELECT id, amount, coins_total, coins_count, note, created_at
+          FROM deposits
+          ORDER BY created_at DESC, id DESC;
+        `),
+      ]);
 
-    setRecords(rows || []);
+      setRecords(recordRows || []);
+      setDeposits(depositRows || []);
+    } catch (err) {
+      console.error("Error al cargar historial:", err);
+      Alert.alert("Error", "No se pudo cargar el historial.");
+    }
   }
 
-  const grouped = useMemo(() => {
-    const byMonth = new Map();
+  function confirmDeleteRecord(record) {
+    notifyWarning();
+    const sign = record.subtotal < 0 ? "-" : "+";
+    const absQty = Math.abs(Number(record.quantity));
+    const absSubtotal = Math.abs(Number(record.subtotal));
 
-    for (const r of records) {
-      const dt = new Date(r.created_at);
-      const monthLabel = formatMonth(dt);
-      const dayLabel = formatDay(dt);
+    Alert.alert(
+      "Eliminar movimiento",
+      `¿Eliminar ${sign} ${formatCoinCount(absQty)} de ${record.coin_name} (${formatCurrency(absSubtotal)})?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: () => deleteRecord(record),
+        },
+      ]
+    );
+  }
 
-      if (!byMonth.has(monthLabel)) byMonth.set(monthLabel, new Map());
-      const byDay = byMonth.get(monthLabel);
-
-      if (!byDay.has(dayLabel)) byDay.set(dayLabel, []);
-      byDay.get(dayLabel).push({ ...r, _dt: dt });
-    }
-
-    const out = [];
-    for (const [monthLabel, byDay] of byMonth.entries()) {
-      const daysArr = [];
-      for (const [dayLabel, items] of byDay.entries()) {
-        daysArr.push({ dayLabel, items });
+  async function deleteRecord(record) {
+    try {
+      // Si se borra un ingreso positivo en alcancía, validar que no deje stock negativo
+      if (Number(record.quantity) > 0) {
+        const rows = await executeSql(
+          `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL;`,
+          [record.coin_id]
+        );
+        const currentQty = Number(rows?.[0]?.qtyTotal ?? 0);
+        if (currentQty - Number(record.quantity) < 0) {
+          notifyError();
+          Alert.alert(
+            "No se puede eliminar",
+            `Eliminar este ingreso dejaría un saldo negativo en ${record.coin_name}. Elimina primero los descuentos asociados.`
+          );
+          return;
+        }
       }
-      out.push({ monthLabel, days: daysArr });
+
+      await executeSql(
+        `DELETE FROM records WHERE id = ? AND deposit_id IS NULL;`,
+        [record.id]
+      );
+      await loadHistory();
+      notifySuccess();
+    } catch (err) {
+      console.error("Error al eliminar movimiento:", err);
+      notifyError();
+      Alert.alert("Error", "No se pudo eliminar el movimiento.");
     }
-    return out;
-  }, [records]);
+  }
+
+  function confirmDeleteDeposit(deposit) {
+    notifyWarning();
+    const restoreNote =
+      Number(deposit.coins_count) > 0
+        ? `\n\nLas ${formatCoinCount(deposit.coins_count)} asociadas volverán a aparecer en tu alcancía.`
+        : "";
+
+    Alert.alert(
+      "Anular depósito",
+      `¿Eliminar el depósito de ${formatCurrency(deposit.amount)}?${restoreNote}`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Sí, anular",
+          style: "destructive",
+          onPress: () => deleteDeposit(deposit),
+        },
+      ]
+    );
+  }
+
+  async function deleteDeposit(deposit) {
+    try {
+      await withTransaction(async (db) => {
+        await db.runAsync(
+          `UPDATE records SET deposit_id = NULL WHERE deposit_id = ?;`,
+          [deposit.id]
+        );
+        await db.runAsync(`DELETE FROM deposits WHERE id = ?;`, [deposit.id]);
+      });
+
+      await loadHistory();
+      notifySuccess();
+    } catch (err) {
+      console.error("Error al anular depósito:", err);
+      notifyError();
+      Alert.alert("Error", "No se pudo anular el depósito.");
+    }
+  }
+
+  const sections = useMemo(() => {
+    const feed = buildHistoryFeed(records, deposits);
+    return groupRecordsForSections(feed);
+  }, [records, deposits]);
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.topRow}>
-        <Text style={styles.title}>Historial</Text>
-
-        <Pressable
-          onPress={() => navigation.navigate("YearAnalysis")}
-          style={styles.analysisBtn}
-        >
-          <Ionicons name="stats-chart" size={18} color="#5A3E2B" />
-          <Text style={styles.analysisText}>Análisis anual</Text>
-        </Pressable>
-      </View>
-
-      {grouped.length === 0 ? (
+    <SectionList
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      sections={sections}
+      keyExtractor={(item) => item.feedKey}
+      stickySectionHeadersEnabled={false}
+      ListHeaderComponent={
+        <View style={styles.topRow}>
+          <Pressable
+            onPress={() => {
+              tapLight();
+              navigation.navigate("YearAnalysis");
+            }}
+            style={({ pressed }) => [styles.analysisBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="stats-chart" size={18} color="#5A3E2B" />
+            <Text style={styles.analysisText}>Análisis anual</Text>
+          </Pressable>
+        </View>
+      }
+      ListEmptyComponent={
         <Text style={styles.empty}>No hay registros todavía.</Text>
-      ) : (
-        grouped.map((m) => (
-          <View key={m.monthLabel} style={styles.monthBlock}>
-            <Text style={styles.monthTitle}>{m.monthLabel}</Text>
-
-            {m.days.map((d) => (
-              <View key={d.dayLabel} style={styles.dayBlock}>
-                <Text style={styles.dayTitle}>{d.dayLabel}</Text>
-
-                {d.items.map((r) => {
-                  const sign = r.subtotal < 0 ? "-" : "+";
-                  const absSubtotal = Math.abs(Number(r.subtotal));
-                  const absQty = Math.abs(Number(r.quantity));
-
-                  return (
-                    <View key={r.id} style={styles.card}>
-                      <Text style={styles.coinName}>{r.coin_name}</Text>
-                      <Text style={styles.line}>
-                        {sign} {absQty} monedas — ${absSubtotal.toLocaleString("es-CL")}
-                      </Text>
-                      <Text style={styles.time}>{formatTime(r._dt)}</Text>
-                    </View>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        ))
+      }
+      renderSectionHeader={({ section }) => (
+        <View style={styles.sectionHeader}>
+          {section.showMonthHeader ? (
+            <Text style={styles.monthTitle}>{section.monthLabel}</Text>
+          ) : null}
+          <Text style={styles.dayTitle}>{section.title}</Text>
+        </View>
       )}
-    </ScrollView>
+      renderItem={({ item }) => {
+        if (item.type === "deposit") {
+          return (
+            <View style={[styles.card, styles.depositCard]}>
+              <View style={styles.depositIcon}>
+                <Ionicons name="business-outline" size={20} color="#2E7D32" />
+              </View>
+              <View style={styles.cardInfo}>
+                <Text style={styles.depositTitle}>Depósito realizado</Text>
+                <Text style={styles.depositAmount}>
+                  {formatCurrency(item.amount)}
+                </Text>
+                <Text style={styles.depositMeta}>
+                  {Number(item.coins_count) > 0
+                    ? `${formatCoinCount(item.coins_count)} (${formatCurrency(item.coins_total)})`
+                    : "Depósito directo"}
+                  {item.note ? ` · ${item.note}` : ""}
+                </Text>
+                <Text style={styles.time}>{formatTime(item._dt)}</Text>
+              </View>
+
+              <Pressable
+                onPress={() => confirmDeleteDeposit(item)}
+                accessibilityRole="button"
+                accessibilityLabel="Anular depósito"
+                style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="trash-outline" size={18} color="#8B0000" />
+              </Pressable>
+            </View>
+          );
+        }
+
+        const isNegative = Number(item.subtotal) < 0;
+        const sign = isNegative ? "-" : "+";
+        const absSubtotal = Math.abs(Number(item.subtotal));
+        const absQty = Math.abs(Number(item.quantity));
+        const isDeposited = item.deposit_id != null;
+
+        return (
+          <View style={styles.card}>
+            <View style={styles.cardInfo}>
+              <View style={styles.coinTitleRow}>
+                <Text style={styles.coinName}>{item.coin_name}</Text>
+                {isDeposited ? (
+                  <View style={styles.depositedBadge}>
+                    <Text style={styles.depositedBadgeText}>Depositado</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={[styles.line, isNegative ? styles.lineOut : styles.lineIn]}>
+                {sign} {formatCoinCount(absQty)} — {formatCurrency(absSubtotal)}
+              </Text>
+              <Text style={styles.time}>{formatTime(item._dt)}</Text>
+            </View>
+
+            {!isDeposited ? (
+              <Pressable
+                onPress={() => confirmDeleteRecord(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Eliminar movimiento de ${item.coin_name}`}
+                style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="trash-outline" size={18} color="#8B0000" />
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      }}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#FFF4E6", padding: 16 },
+  container: { flex: 1, backgroundColor: "#FFF4E6" },
+  content: { padding: 16, paddingBottom: 32 },
 
   topRow: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
+    marginBottom: 8,
   },
-
-  title: { fontSize: 22, fontWeight: "800", color: "#5A3E2B" },
 
   analysisBtn: {
     flexDirection: "row",
@@ -160,20 +280,81 @@ const styles = StyleSheet.create({
 
   empty: { color: "#7A5C48", marginTop: 12, fontWeight: "700" },
 
-  monthBlock: { marginTop: 12, marginBottom: 18 },
-  monthTitle: { fontSize: 18, fontWeight: "900", color: "#5A3E2B", marginBottom: 8 },
-
-  dayBlock: { marginBottom: 10 },
-  dayTitle: { fontSize: 14, fontWeight: "800", color: "#7A5C48", marginBottom: 8 },
+  sectionHeader: { marginTop: 12, marginBottom: 8 },
+  monthTitle: { fontSize: 18, fontWeight: "900", color: "#5A3E2B", marginBottom: 6 },
+  dayTitle: { fontSize: 14, fontWeight: "800", color: "#7A5C48" },
 
   card: {
     backgroundColor: "#FFFFFF",
     padding: 16,
     borderRadius: 18,
     marginBottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  depositCard: {
+    borderWidth: 1.5,
+    borderColor: "#C8E6C9",
+    backgroundColor: "#F9FDF9",
+  },
+  depositIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#E8F5E9",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  depositTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#2E7D32",
+  },
+  depositAmount: {
+    marginTop: 2,
+    fontSize: 17,
+    fontWeight: "900",
+    color: "#1B5E20",
+  },
+  depositMeta: {
+    marginTop: 3,
+    fontSize: 13,
+    color: "#5A3E2B",
+    fontWeight: "600",
+  },
+  cardInfo: { flex: 1 },
+
+  coinTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  coinName: { fontSize: 16, fontWeight: "800", color: "#5A3E2B" },
+  depositedBadge: {
+    backgroundColor: "#E8F5E9",
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  depositedBadgeText: {
+    color: "#2E7D32",
+    fontSize: 11,
+    fontWeight: "800",
   },
 
-  coinName: { fontSize: 16, fontWeight: "800", color: "#5A3E2B" },
-  line: { marginTop: 4, color: "#7A5C48", fontSize: 14 },
+  line: { marginTop: 4, fontSize: 14, fontWeight: "600" },
+  lineIn: { color: "#2E7D32" },
+  lineOut: { color: "#C62828" },
   time: { marginTop: 6, color: "#A08A7A", fontSize: 12 },
+
+  deleteBtn: {
+    backgroundColor: "#FCECEC",
+    padding: 10,
+    borderRadius: 12,
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.96 }],
+  },
 });
