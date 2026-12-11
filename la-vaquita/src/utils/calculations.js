@@ -27,6 +27,13 @@ const yearFormatter = new Intl.DateTimeFormat("es-CL", {
   year: "numeric",
 });
 
+const shortDateFormatter = new Intl.DateTimeFormat("es-CL", {
+  timeZone: TZ,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
 export function formatCurrency(amount) {
   const num = Number(amount ?? 0);
   const abs = Math.abs(num).toLocaleString("es-CL");
@@ -52,6 +59,51 @@ export function formatTime(dt) {
 
 export function getYearInTz(dt = new Date()) {
   return yearFormatter.format(dt);
+}
+
+export function formatShortDate(dt) {
+  if (!dt || Number.isNaN(dt.getTime())) return "";
+  return shortDateFormatter.format(dt);
+}
+
+export function calculateCurrentPeriodSummary(pendingRecords = [], openDeposits = []) {
+  let depositedTotal = 0;
+  let depositsCount = 0;
+
+  for (const d of openDeposits) {
+    if (d.closure_id != null) continue;
+    depositedTotal += Number(d.amount ?? 0);
+    depositsCount += 1;
+  }
+
+  let inPiggyBankTotal = 0;
+  let pendingMovements = 0;
+
+  for (const r of pendingRecords) {
+    if (r.deposit_id != null || r.closure_id != null) continue;
+    inPiggyBankTotal += Number(r.subtotal ?? 0);
+    pendingMovements += 1;
+  }
+
+  return {
+    depositedTotal,
+    depositsCount,
+    inPiggyBankTotal,
+    pendingMovements,
+    total: depositedTotal + inPiggyBankTotal,
+  };
+}
+
+export function buildClosureLabel(existingClosures = [], now = new Date()) {
+  const baseYear = getYearInTz(now);
+  const labels = new Set(existingClosures.map((c) => String(c.label)));
+  if (!labels.has(baseYear)) return baseYear;
+
+  let suffix = 2;
+  while (labels.has(`${baseYear} (${suffix})`)) {
+    suffix += 1;
+  }
+  return `${baseYear} (${suffix})`;
 }
 
 export function calculateTotalGeneral(coins = []) {

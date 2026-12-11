@@ -18,18 +18,15 @@ import {
   formatCurrency,
   formatDay,
   formatTime,
-  getYearInTz,
 } from "../utils/calculations";
 import { notifyError, notifySuccess, tapLight } from "../utils/haptics";
 
 export default function DepositScreen({ navigation }) {
   const [coinsBreakdown, setCoinsBreakdown] = useState([]);
-  const [yearDeposits, setYearDeposits] = useState([]);
+  const [periodDeposits, setPeriodDeposits] = useState([]);
   const [amountText, setAmountText] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-
-  const yearNow = useMemo(() => getYearInTz(new Date()), []);
 
   useFocusEffect(
     useCallback(() => {
@@ -46,13 +43,14 @@ export default function DepositScreen({ navigation }) {
             IFNULL(SUM(r.quantity), 0) AS qtyTotal
           FROM coins c
           LEFT JOIN records r
-            ON r.coin_id = c.id AND r.deposit_id IS NULL
+            ON r.coin_id = c.id AND r.deposit_id IS NULL AND r.closure_id IS NULL
           GROUP BY c.id
           ORDER BY c.value ASC, c.id ASC;
         `),
         executeSql(`
           SELECT id, amount, coins_total, coins_count, note, created_at
           FROM deposits
+          WHERE closure_id IS NULL
           ORDER BY created_at DESC, id DESC;
         `),
       ]);
@@ -63,11 +61,7 @@ export default function DepositScreen({ navigation }) {
       const piggyTotal = activeCoins.reduce((sum, c) => sum + Number(c.total ?? 0), 0);
       setAmountText(piggyTotal > 0 ? String(piggyTotal) : "");
 
-      const currentYearOnly = (depositRows || []).filter((d) => {
-        const dt = new Date(d.created_at);
-        return !Number.isNaN(dt.getTime()) && getYearInTz(dt) === yearNow;
-      });
-      setYearDeposits(currentYearOnly);
+      setPeriodDeposits(depositRows || []);
     } catch (err) {
       console.error("Error al cargar datos de depósito:", err);
       showAlert("Error", "No se pudieron cargar los datos de la alcancía.", undefined, {
@@ -86,9 +80,9 @@ export default function DepositScreen({ navigation }) {
     [coinsBreakdown]
   );
 
-  const depositedThisYear = useMemo(
-    () => yearDeposits.reduce((sum, d) => sum + Number(d.amount ?? 0), 0),
-    [yearDeposits]
+  const depositedThisPeriod = useMemo(
+    () => periodDeposits.reduce((sum, d) => sum + Number(d.amount ?? 0), 0),
+    [periodDeposits]
   );
 
   function handleAmountChange(text) {
@@ -124,8 +118,8 @@ export default function DepositScreen({ navigation }) {
 
     const coinsMessage =
       coinsCount > 0
-        ? `\n\nLas ${formatCoinCount(coinsCount)} (${formatCurrency(coinsTotal)}) de la alcancía pasarán a $0 y este depósito quedará en la trazabilidad de ${yearNow}.`
-        : `\n\nEl depósito quedará guardado en la trazabilidad anual de ${yearNow}.`;
+        ? `\n\nLas ${formatCoinCount(coinsCount)} (${formatCurrency(coinsTotal)}) de la alcancía pasarán a $0 y este depósito quedará acumulado en el período actual.`
+        : `\n\nEl depósito quedará acumulado en el período actual.`;
 
     showAlert(
       "Confirmar depósito",
@@ -164,7 +158,7 @@ export default function DepositScreen({ navigation }) {
           `
           UPDATE records
           SET deposit_id = ?
-          WHERE deposit_id IS NULL;
+          WHERE deposit_id IS NULL AND closure_id IS NULL;
         `,
           [depositId]
         );
@@ -173,7 +167,7 @@ export default function DepositScreen({ navigation }) {
       notifySuccess();
       showAlert(
         "¡Depósito registrado!",
-        `Se guardaron ${formatCurrency(amount)} en el análisis de ${yearNow}. Tu alcancía de monedas quedó en $0.`,
+        `Se guardaron ${formatCurrency(amount)} en el período actual. Tu alcancía de monedas quedó en $0.`,
         [{ text: "Entendido", style: "success", onPress: () => navigation.goBack() }],
         { variant: "success", cancelable: false }
       );
@@ -281,8 +275,8 @@ export default function DepositScreen({ navigation }) {
           <View style={styles.infoBox}>
             <Ionicons name="information-circle-outline" size={18} color="#5A3E2B" />
             <Text style={styles.infoText}>
-              Al confirmar, tus monedas volverán a $0 y el monto quedará guardado en la
-              trazabilidad de {yearNow} (cierre el 31 de diciembre).
+              Al confirmar, tus monedas volverán a $0 y el monto quedará acumulado hasta
+              que presiones "Cerrar año" en Análisis anual.
             </Text>
           </View>
 
@@ -302,21 +296,21 @@ export default function DepositScreen({ navigation }) {
           </Pressable>
         </View>
 
-        {/* DEPÓSITOS DEL AÑO ACTUAL */}
+        {/* DEPÓSITOS DEL PERÍODO ACTUAL */}
         <View style={styles.yearSection}>
           <View style={styles.yearSectionHeader}>
-            <Text style={styles.yearSectionTitle}>Depósitos {yearNow}</Text>
+            <Text style={styles.yearSectionTitle}>Depósitos del período actual</Text>
             <Text style={styles.yearSectionTotal}>
-              {formatCurrency(depositedThisYear)}
+              {formatCurrency(depositedThisPeriod)}
             </Text>
           </View>
 
-          {yearDeposits.length === 0 ? (
+          {periodDeposits.length === 0 ? (
             <Text style={styles.emptyDeposits}>
-              Aún no has registrado depósitos en {yearNow}.
+              Aún no has registrado depósitos en el período actual.
             </Text>
           ) : (
-            yearDeposits.map((d) => {
+            periodDeposits.map((d) => {
               const dt = new Date(d.created_at);
               return (
                 <View key={d.id} style={styles.depositCard}>

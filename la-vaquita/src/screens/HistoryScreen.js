@@ -34,6 +34,7 @@ export default function HistoryScreen({ navigation }) {
             r.subtotal,
             r.created_at,
             r.deposit_id,
+            r.closure_id,
             c.name AS coin_name,
             c.value AS coin_value
           FROM records r
@@ -41,7 +42,7 @@ export default function HistoryScreen({ navigation }) {
           ORDER BY r.created_at DESC, r.id DESC;
         `),
         executeSql(`
-          SELECT id, amount, coins_total, coins_count, note, created_at
+          SELECT id, amount, coins_total, coins_count, note, created_at, closure_id
           FROM deposits
           ORDER BY created_at DESC, id DESC;
         `),
@@ -83,7 +84,7 @@ export default function HistoryScreen({ navigation }) {
       // Si se borra un ingreso positivo en alcancía, validar que no deje stock negativo
       if (Number(record.quantity) > 0) {
         const rows = await executeSql(
-          `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL;`,
+          `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL AND closure_id IS NULL;`,
           [record.coin_id]
         );
         const currentQty = Number(rows?.[0]?.qtyTotal ?? 0);
@@ -100,7 +101,7 @@ export default function HistoryScreen({ navigation }) {
       }
 
       await executeSql(
-        `DELETE FROM records WHERE id = ? AND deposit_id IS NULL;`,
+        `DELETE FROM records WHERE id = ? AND deposit_id IS NULL AND closure_id IS NULL;`,
         [record.id]
       );
       await loadHistory();
@@ -196,13 +197,21 @@ export default function HistoryScreen({ navigation }) {
       )}
       renderItem={({ item }) => {
         if (item.type === "deposit") {
+          const isClosed = item.closure_id != null;
           return (
             <View style={[styles.card, styles.depositCard]}>
               <View style={styles.depositIcon}>
                 <Ionicons name="business-outline" size={20} color="#2E7D32" />
               </View>
               <View style={styles.cardInfo}>
-                <Text style={styles.depositTitle}>Depósito realizado</Text>
+                <View style={styles.coinTitleRow}>
+                  <Text style={styles.depositTitle}>Depósito realizado</Text>
+                  {isClosed ? (
+                    <View style={styles.closedBadge}>
+                      <Text style={styles.closedBadgeText}>Año cerrado</Text>
+                    </View>
+                  ) : null}
+                </View>
                 <Text style={styles.depositAmount}>
                   {formatCurrency(item.amount)}
                 </Text>
@@ -215,14 +224,16 @@ export default function HistoryScreen({ navigation }) {
                 <Text style={styles.time}>{formatTime(item._dt)}</Text>
               </View>
 
-              <Pressable
-                onPress={() => confirmDeleteDeposit(item)}
-                accessibilityRole="button"
-                accessibilityLabel="Anular depósito"
-                style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
-              >
-                <Ionicons name="trash-outline" size={18} color="#8B0000" />
-              </Pressable>
+              {!isClosed ? (
+                <Pressable
+                  onPress={() => confirmDeleteDeposit(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Anular depósito"
+                  style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                >
+                  <Ionicons name="trash-outline" size={18} color="#8B0000" />
+                </Pressable>
+              ) : null}
             </View>
           );
         }
@@ -232,6 +243,8 @@ export default function HistoryScreen({ navigation }) {
         const absSubtotal = Math.abs(Number(item.subtotal));
         const absQty = Math.abs(Number(item.quantity));
         const isDeposited = item.deposit_id != null;
+        const isClosed = item.closure_id != null;
+        const isLocked = isDeposited || isClosed;
 
         return (
           <View style={styles.card}>
@@ -242,6 +255,10 @@ export default function HistoryScreen({ navigation }) {
                   <View style={styles.depositedBadge}>
                     <Text style={styles.depositedBadgeText}>Depositado</Text>
                   </View>
+                ) : isClosed ? (
+                  <View style={styles.closedBadge}>
+                    <Text style={styles.closedBadgeText}>Año cerrado</Text>
+                  </View>
                 ) : null}
               </View>
               <Text style={[styles.line, isNegative ? styles.lineOut : styles.lineIn]}>
@@ -250,7 +267,7 @@ export default function HistoryScreen({ navigation }) {
               <Text style={styles.time}>{formatTime(item._dt)}</Text>
             </View>
 
-            {!isDeposited ? (
+            {!isLocked ? (
               <Pressable
                 onPress={() => confirmDeleteRecord(item)}
                 accessibilityRole="button"
@@ -350,6 +367,17 @@ const styles = StyleSheet.create({
   },
   depositedBadgeText: {
     color: "#2E7D32",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  closedBadge: {
+    backgroundColor: "#EFE7DA",
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  closedBadgeText: {
+    color: "#5A3E2B",
     fontSize: 11,
     fontWeight: "800",
   },

@@ -23,13 +23,27 @@ export async function initDatabase() {
     `);
 
     await db.runAsync(`
+      CREATE TABLE IF NOT EXISTS year_closures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        deposited_total INTEGER NOT NULL DEFAULT 0,
+        deposits_count INTEGER NOT NULL DEFAULT 0,
+        in_piggy_bank_total INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        closed_at TEXT NOT NULL
+      );
+    `);
+
+    await db.runAsync(`
       CREATE TABLE IF NOT EXISTS deposits (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         amount INTEGER NOT NULL,
         coins_total INTEGER NOT NULL DEFAULT 0,
         coins_count INTEGER NOT NULL DEFAULT 0,
         note TEXT,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        closure_id INTEGER,
+        FOREIGN KEY (closure_id) REFERENCES year_closures(id)
       );
     `);
 
@@ -41,17 +55,30 @@ export async function initDatabase() {
         subtotal INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         deposit_id INTEGER,
+        closure_id INTEGER,
         FOREIGN KEY (coin_id) REFERENCES coins(id),
-        FOREIGN KEY (deposit_id) REFERENCES deposits(id)
+        FOREIGN KEY (deposit_id) REFERENCES deposits(id),
+        FOREIGN KEY (closure_id) REFERENCES year_closures(id)
       );
     `);
 
-    // Migración segura para instalaciones previas sin columna deposit_id en records
+    // Migraciones seguras para instalaciones previas sin deposit_id o closure_id
+    const depositCols = await db.getAllAsync(`PRAGMA table_info(deposits);`);
+    if (!depositCols.some((col) => col.name === "closure_id")) {
+      await db.runAsync(
+        `ALTER TABLE deposits ADD COLUMN closure_id INTEGER REFERENCES year_closures(id);`
+      );
+    }
+
     const recordCols = await db.getAllAsync(`PRAGMA table_info(records);`);
-    const hasDepositId = recordCols.some((col) => col.name === "deposit_id");
-    if (!hasDepositId) {
+    if (!recordCols.some((col) => col.name === "deposit_id")) {
       await db.runAsync(
         `ALTER TABLE records ADD COLUMN deposit_id INTEGER REFERENCES deposits(id);`
+      );
+    }
+    if (!recordCols.some((col) => col.name === "closure_id")) {
+      await db.runAsync(
+        `ALTER TABLE records ADD COLUMN closure_id INTEGER REFERENCES year_closures(id);`
       );
     }
 
@@ -78,7 +105,7 @@ export async function initDatabase() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_coins_name_unique ON coins(name);
     `);
 
-    // Índices para acelerar totales por moneda, depósitos e historial ordenado por fecha
+    // Índices para acelerar totales por moneda, depósitos, cierres e historial
     await db.runAsync(`
       CREATE INDEX IF NOT EXISTS idx_records_coin_id ON records(coin_id);
     `);
@@ -89,7 +116,13 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_records_deposit_id ON records(deposit_id);
     `);
     await db.runAsync(`
+      CREATE INDEX IF NOT EXISTS idx_records_closure_id ON records(closure_id);
+    `);
+    await db.runAsync(`
       CREATE INDEX IF NOT EXISTS idx_deposits_created_at ON deposits(created_at);
+    `);
+    await db.runAsync(`
+      CREATE INDEX IF NOT EXISTS idx_deposits_closure_id ON deposits(closure_id);
     `);
 
     // Inserta monedas base sin duplicarlas en reinicios

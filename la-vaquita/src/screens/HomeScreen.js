@@ -17,16 +17,13 @@ import {
   calculateTotalGeneral,
   formatCoinCount,
   formatCurrency,
-  getDepositedTotalForYear,
-  getYearInTz,
 } from "../utils/calculations";
 import { notifyError, notifySuccess, notifyWarning, tapLight } from "../utils/haptics";
 
 export default function HomeScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const [coins, setCoins] = useState([]);
-  const [depositedYear, setDepositedYear] = useState(0);
-  const yearNow = useMemo(() => getYearInTz(new Date()), []);
+  const [depositedPeriod, setDepositedPeriod] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -36,21 +33,25 @@ export default function HomeScreen({ navigation }) {
 
   async function loadCoins() {
     try {
-      const [coinData, depositRows] = await Promise.all([
+      const [coinData, depositSummary] = await Promise.all([
         executeSql(`
           SELECT c.id, c.name, c.value, c.variant,
             IFNULL(SUM(r.subtotal), 0) AS total,
             IFNULL(SUM(r.quantity), 0) AS qtyTotal
           FROM coins c
           LEFT JOIN records r
-            ON r.coin_id = c.id AND r.deposit_id IS NULL
+            ON r.coin_id = c.id AND r.deposit_id IS NULL AND r.closure_id IS NULL
           GROUP BY c.id
           ORDER BY c.value ASC, c.id ASC;
         `),
-        executeSql(`SELECT amount, created_at FROM deposits;`),
+        executeSql(`
+          SELECT IFNULL(SUM(amount), 0) AS total
+          FROM deposits
+          WHERE closure_id IS NULL;
+        `),
       ]);
       setCoins(coinData || []);
-      setDepositedYear(getDepositedTotalForYear(depositRows || [], yearNow));
+      setDepositedPeriod(Number(depositSummary?.[0]?.total ?? 0));
     } catch (err) {
       console.error("Error al cargar monedas:", err);
       showAlert("Error", "No se pudieron cargar los ahorros.", undefined, {
@@ -69,7 +70,7 @@ export default function HomeScreen({ navigation }) {
     notifyWarning();
     showAlert(
       "Reestablecer todo",
-      "Esto eliminará TODOS los registros de monedas y depósitos.\n\n¿Estás seguro?",
+      "Esto eliminará TODOS los registros de monedas, depósitos y cierres.\n\n¿Estás seguro?",
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -87,6 +88,7 @@ export default function HomeScreen({ navigation }) {
       await withTransaction(async (db) => {
         await db.runAsync(`DELETE FROM records;`);
         await db.runAsync(`DELETE FROM deposits;`);
+        await db.runAsync(`DELETE FROM year_closures;`);
       });
       await loadCoins();
       notifySuccess();
@@ -100,8 +102,8 @@ export default function HomeScreen({ navigation }) {
   }
 
   const totalHint =
-    depositedYear > 0
-      ? `${formatCoinCount(totalCoinsCount)} · Depositado ${yearNow}: ${formatCurrency(depositedYear)}`
+    depositedPeriod > 0
+      ? `${formatCoinCount(totalCoinsCount)} · Depositado: ${formatCurrency(depositedPeriod)}`
       : `${formatCoinCount(totalCoinsCount)} en tu alcancía`;
 
   return (

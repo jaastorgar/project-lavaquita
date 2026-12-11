@@ -29,7 +29,7 @@ export default function AddCoinScreen({ route, navigation }) {
         const [coinRows, stockRows] = await Promise.all([
           executeSql(`SELECT * FROM coins WHERE id = ?;`, [coinId]),
           executeSql(
-            `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL;`,
+            `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL AND closure_id IS NULL;`,
             [coinId]
           ),
         ]);
@@ -55,7 +55,7 @@ export default function AddCoinScreen({ route, navigation }) {
 
   async function getAvailableQtyForCoin() {
     const rows = await executeSql(
-      `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL;`,
+      `SELECT IFNULL(SUM(quantity), 0) AS qtyTotal FROM records WHERE coin_id = ? AND deposit_id IS NULL AND closure_id IS NULL;`,
       [coinId]
     );
     return Number(rows?.[0]?.qtyTotal ?? 0);
